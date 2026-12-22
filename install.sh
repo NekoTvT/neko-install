@@ -3,7 +3,11 @@
 set -e
 
 [ "$(id -u)" = "0" ] || { echo "请用 root 运行: sudo bash install.sh"; exit 1; }
-DIR="$(cd "$(dirname "$0")" && pwd)"
+case "$0" in
+  /dev/fd/*|/proc/*|/dev/stdin|bash|sh|-bash|-sh) DIR="${NEKO_DIR:-/root/neko}" ;;
+  *) DIR="$(cd "$(dirname "$0")" && pwd)" ;;
+esac
+mkdir -p "$DIR"
 cd "$DIR"
 
 echo "[0/6] 释放面板文件..."
@@ -4509,7 +4513,7 @@ show_menu() {
   echo " 1) 修改用户名跟密码"
   echo " 2) 查看面板链接"
   echo " 3) 查看面板地址"
-  echo " 4) 卸载 Neko 面板"
+  echo " 4) 全部卸载（面板 + 节点协议 + 配置）"
   echo " 0) 退出"
   echo "==============================="
 }
@@ -4545,28 +4549,22 @@ PY
       if [ -n "$DOMAIN" ]; then echo "域名地址: https://$DOMAIN:$HTTPS_PORT/"; fi
       ;;
     4)
-      read -r -p "确定卸载 Neko 面板？(y/N): " yn
+      read -r -p "确定全部卸载 Neko 面板及所有节点协议？(y/N): " yn
       case "$yn" in
         y|Y)
-          read -r -p "是否同时卸载节点协议 xray / hysteria 及其配置？(y/N): " yn2
-          systemctl disable --now neko-panel >/dev/null 2>&1 || true
-          rm -f /etc/systemd/system/neko-panel.service
-          systemctl daemon-reload >/dev/null 2>&1 || true
-          rm -f /usr/local/bin/neko
+          systemctl disable --now neko-panel xray hysteria-server >/dev/null 2>&1 || true
+          rm -f /etc/systemd/system/neko-panel.service \
+                /etc/systemd/system/xray.service /etc/systemd/system/xray@.service \
+                /etc/systemd/system/hysteria-server.service /etc/systemd/system/hysteria-server@.service
+          rm -f /usr/local/bin/xray /usr/local/bin/hysteria /usr/local/bin/neko
+          rm -rf /usr/local/etc/xray /usr/local/share/xray /etc/hysteria /etc/neko /root/.acme.sh
+          rm -f /tmp/neko_*.sh
           [ -n "$PANEL_DIR" ] && rm -rf "$PANEL_DIR" 2>/dev/null || true
-          case "$yn2" in
-            y|Y)
-              systemctl disable --now xray hysteria-server >/dev/null 2>&1 || true
-              rm -f /etc/systemd/system/xray.service /etc/systemd/system/xray@.service \
-                    /etc/systemd/system/hysteria-server.service /etc/systemd/system/hysteria-server@.service \
-                    /usr/local/bin/xray /usr/local/bin/hysteria
-              rm -rf /usr/local/etc/xray /usr/local/share/xray /etc/hysteria /etc/neko
-              systemctl daemon-reload >/dev/null 2>&1 || true
-              echo "节点协议及配置已一并卸载"
-              ;;
-            *) echo "节点协议已保留" ;;
-          esac
-          echo "Neko 面板已卸载"
+          if command -v crontab >/dev/null 2>&1; then
+            crontab -l 2>/dev/null | grep -v 'acme.sh' | crontab - 2>/dev/null || true
+          fi
+          systemctl daemon-reload >/dev/null 2>&1 || true
+          echo "Neko 面板及所有节点协议、配置已全部卸载"
           exit 0
           ;;
         *) echo "已取消" ;;
